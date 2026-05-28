@@ -1,0 +1,2 @@
+# This directory stores input PDF papers for ingestion.
+# PDF files are git-ignored; only this .gitkeep is tracked.
