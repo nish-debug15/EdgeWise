@@ -1,13 +1,3 @@
-"""Edgewise CLI — subcommand dispatcher.
-
-Usage:
-    python -m edgewise ingest <path>       Ingest a PDF into the knowledge graph
-    python -m edgewise query "<question>"   Query the knowledge graph
-    python -m edgewise stats               Print graph statistics
-    python -m edgewise serve               Start the FastAPI server
-    python -m edgewise worker              Start the Celery worker
-"""
-
 from __future__ import annotations
 
 import argparse
@@ -15,13 +5,7 @@ import sys
 from pathlib import Path
 
 
-# ---------------------------------------------------------------------------
-# Subcommand handlers — heavy imports are deferred to keep `--help` fast
-# ---------------------------------------------------------------------------
-
-
 def handle_ingest(args: argparse.Namespace) -> None:
-    """Ingest a PDF document into the knowledge graph."""
     pdf_path = Path(args.file)
     if not pdf_path.exists():
         print(f"Error: File not found: {pdf_path}", file=sys.stderr)
@@ -30,30 +14,65 @@ def handle_ingest(args: argparse.Namespace) -> None:
         print(f"Error: Expected a .pdf file, got: {pdf_path.suffix}", file=sys.stderr)
         sys.exit(1)
 
-    print(f"[edgewise] Ingesting: {pdf_path.resolve()}")
-    # TODO(Phase 1, Week 1): Wire up the ingestion pipeline
-    print("[edgewise] ⚠ Ingestion pipeline not yet implemented.")
+    from edgewise.ingest.pipeline import ingest_pdf
+    ingest_pdf(pdf_path)
+
+
+def handle_search(args: argparse.Namespace) -> None:
+    from rich.console import Console
+    from rich.table import Table
+
+    from edgewise.config import settings
+    from edgewise.ingest.embedder import embed_single
+    from edgewise.storage.lance_store import LanceStore
+
+    console = Console()
+    store = LanceStore(settings.lancedb_path)
+    store.connect()
+
+    if store.get_chunk_count() == 0:
+        console.print("[yellow]No chunks in database. Ingest a PDF first.[/]")
+        return
+
+    query_vec = embed_single(args.query, model_name=settings.embedding_model)
+    results = store.search_chunks(query_vec, top_k=args.top_k)
+
+    table = Table(title=f"Top {len(results)} results for: \"{args.query}\"")
+    table.add_column("#", style="dim", width=3)
+    table.add_column("Score", width=6)
+    table.add_column("Source", width=20)
+    table.add_column("Page", width=5)
+    table.add_column("Text", max_width=80)
+
+    for i, r in enumerate(results, 1):
+        text_preview = r["text"][:120].replace("\n", " ") + "..."
+        table.add_row(str(i), f"{r['score']:.3f}", r["source_file"], str(r["page_num"]), text_preview)
+
+    console.print(table)
 
 
 def handle_query(args: argparse.Namespace) -> None:
-    """Query the knowledge graph and return an answer with citations."""
-    question = args.question
-    print(f"[edgewise] Query: {question}")
-    # TODO(Phase 3): Wire up query → retrieval → synthesis pipeline
-    print("[edgewise] ⚠ Query pipeline not yet implemented.")
+    print(f"[edgewise] Query: {args.question}")
+    print("[edgewise] ⚠ Full query pipeline not yet implemented. Use 'search' for vector similarity.")
 
 
 def handle_stats(args: argparse.Namespace) -> None:
-    """Print knowledge graph statistics."""
-    # TODO(Phase 2, Week 5): Implement graph statistics dashboard
-    print("[edgewise] ⚠ Stats dashboard not yet implemented.")
+    from rich.console import Console
+    from edgewise.config import settings
+    from edgewise.storage.lance_store import LanceStore
+
+    console = Console()
+    store = LanceStore(settings.lancedb_path)
+    store.connect()
+
+    chunk_count = store.get_chunk_count()
+    console.print(f"\n[bold]Edgewise Stats[/]")
+    console.print(f"  Chunks in LanceDB: {chunk_count}")
+    console.print(f"  LanceDB path: {settings.lancedb_path}\n")
 
 
 def handle_serve(args: argparse.Namespace) -> None:
-    """Start the FastAPI development server."""
     import uvicorn
-
-    print(f"[edgewise] Starting API server on {args.host}:{args.port}")
     uvicorn.run(
         "edgewise.api.routes:app",
         host=args.host,
@@ -63,52 +82,40 @@ def handle_serve(args: argparse.Namespace) -> None:
 
 
 def handle_worker(args: argparse.Namespace) -> None:
-    """Start the Celery background worker."""
-    # TODO(Phase 2): Wire up Celery worker
     print("[edgewise] ⚠ Celery worker not yet implemented.")
 
 
-# ---------------------------------------------------------------------------
-# CLI entrypoint
-# ---------------------------------------------------------------------------
-
-
 def main(argv: list[str] | None = None) -> None:
-    """Parse arguments and dispatch to the appropriate handler."""
     parser = argparse.ArgumentParser(
         prog="edgewise",
         description="Edgewise — GraphRAG reasoning engine for cross-domain technical research.",
     )
-    parser.add_argument(
-        "-V", "--version",
-        action="version",
-        version=f"%(prog)s {_get_version()}",
-    )
+    parser.add_argument("-V", "--version", action="version", version=f"%(prog)s {_get_version()}")
 
     subparsers = parser.add_subparsers(dest="command", required=True, help="Available commands")
 
-    # --- ingest ---
     p_ingest = subparsers.add_parser("ingest", help="Ingest a PDF document")
     p_ingest.add_argument("file", help="Path to PDF file")
     p_ingest.set_defaults(func=handle_ingest)
 
-    # --- query ---
+    p_search = subparsers.add_parser("search", help="Search chunks by similarity")
+    p_search.add_argument("query", help="Search query text")
+    p_search.add_argument("--top-k", type=int, default=5, help="Number of results (default: 5)")
+    p_search.set_defaults(func=handle_search)
+
     p_query = subparsers.add_parser("query", help="Query the knowledge graph")
     p_query.add_argument("question", help="Natural language question")
     p_query.set_defaults(func=handle_query)
 
-    # --- stats ---
-    p_stats = subparsers.add_parser("stats", help="Print graph statistics")
+    p_stats = subparsers.add_parser("stats", help="Print database statistics")
     p_stats.set_defaults(func=handle_stats)
 
-    # --- serve ---
     p_serve = subparsers.add_parser("serve", help="Start the API server")
-    p_serve.add_argument("--host", default="127.0.0.1", help="Bind host (default: 127.0.0.1)")
-    p_serve.add_argument("--port", type=int, default=8000, help="Bind port (default: 8000)")
-    p_serve.add_argument("--reload", action="store_true", help="Enable auto-reload for development")
+    p_serve.add_argument("--host", default="127.0.0.1")
+    p_serve.add_argument("--port", type=int, default=8000)
+    p_serve.add_argument("--reload", action="store_true")
     p_serve.set_defaults(func=handle_serve)
 
-    # --- worker ---
     p_worker = subparsers.add_parser("worker", help="Start the Celery worker")
     p_worker.set_defaults(func=handle_worker)
 
@@ -117,9 +124,7 @@ def main(argv: list[str] | None = None) -> None:
 
 
 def _get_version() -> str:
-    """Return the package version string."""
     from edgewise import __version__
-
     return __version__
 
 

@@ -1,26 +1,39 @@
-"""Sentence-transformer embedding pipeline.
-
-Responsibilities:
-    - Load the embedding model (default: all-MiniLM-L6-v2)
-    - Batch-embed text chunks
-    - Return embeddings as numpy arrays
-
-TODO(Phase 1, Week 1, Day 5): Implement embedding pipeline.
-"""
-
 from __future__ import annotations
 
 import numpy as np
+from sentence_transformers import SentenceTransformer
+
+_model_cache: dict[str, SentenceTransformer] = {}
 
 
-def embed_chunks(texts: list[str], model_name: str | None = None) -> np.ndarray:
-    """Generate embeddings for a list of text chunks.
+def get_model(model_name: str = "sentence-transformers/all-MiniLM-L6-v2") -> SentenceTransformer:
+    if model_name not in _model_cache:
+        _model_cache[model_name] = SentenceTransformer(model_name)
+    return _model_cache[model_name]
 
-    Args:
-        texts: List of text strings to embed.
-        model_name: HuggingFace model identifier. Defaults to config value.
 
-    Returns:
-        2D numpy array of shape ``(len(texts), embedding_dim)``.
-    """
-    raise NotImplementedError("Embedding pipeline not yet implemented — see Phase 1, Day 5.")
+def embed_texts(
+    texts: list[str],
+    model_name: str = "sentence-transformers/all-MiniLM-L6-v2",
+    batch_size: int = 64,
+    show_progress: bool = True,
+) -> np.ndarray:
+    if not texts:
+        return np.array([])
+
+    model = get_model(model_name)
+    embeddings = model.encode(
+        texts,
+        batch_size=batch_size,
+        show_progress_bar=show_progress,
+        normalize_embeddings=True,
+    )
+    return np.array(embeddings)
+
+
+def embed_single(
+    text: str,
+    model_name: str = "sentence-transformers/all-MiniLM-L6-v2",
+) -> np.ndarray:
+    model = get_model(model_name)
+    return np.array(model.encode(text, normalize_embeddings=True))

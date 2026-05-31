@@ -149,13 +149,6 @@ EdgeWise/
 3. **Length-Normalized Confidence Scoring** — Path confidence uses geometric mean to prevent "short-path bias" during multi-hop retrieval.
 4. **Graceful Fallback** — If no valid graph path meets confidence thresholds, the system falls back to pure vector semantic search.
 
-## Roadmap
-
-- [ ] **Phase 1:** Foundation & Data — PDF ingestion, chunking, embedding pipeline
-- [ ] **Phase 2:** Knowledge Graph Construction — Triple extraction, entity resolution, Neo4j
-- [ ] **Phase 3:** Retrieval & Reasoning — Multi-hop traversal, scoring, FastAPI
-- [ ] **Phase 4:** Frontend & Polish — Next.js UI, evaluation, documentation
-
 ---
 
 *Developed as a proof-of-concept for enterprise-grade automated reasoning.*
