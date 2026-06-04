@@ -46,6 +46,9 @@ class Settings(BaseSettings):
     chunk_size_tokens: int = 512
     chunk_overlap_tokens: int = 50
 
+    # --- Entity resolution -----------------------------------------------------
+    entity_resolution_threshold: float = 0.92
+
 
 # Singleton instance — import this in other modules
 settings = Settings()
