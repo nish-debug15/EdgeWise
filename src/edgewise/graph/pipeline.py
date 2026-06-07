@@ -32,7 +32,7 @@ def build_graph_from_chunks(
     chunks: list[Chunk],
     client: Neo4jClient,
     resolver: EntityResolver | None = None,
-    extraction_model: str = "llama3-70b-8192",
+    extraction_model: str = "llama-3.3-70b-versatile",
 ) -> dict:
     """Extract and store knowledge graph triples from a list of chunks.
 

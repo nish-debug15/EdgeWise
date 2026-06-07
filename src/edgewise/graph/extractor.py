@@ -156,7 +156,7 @@ def _build_user_prompt(chunk_id: str, chunk_text: str) -> str:
 def extract_triples(
     chunk_id: str,
     chunk_text: str,
-    model: str = "llama3-70b-8192",
+    model: str = "llama-3.3-70b-versatile",
     max_retries: int = 3,
     temperature: float = 0.0,
 ) -> list[Triple]:
