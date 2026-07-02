@@ -257,8 +257,29 @@ class TestExtractTriples:
 
     @patch("edgewise.graph.extractor.settings")
     @patch("edgewise.graph.extractor.Groq")
+    def test_decommissioned_model_retries_on_fallback(self, mock_groq_cls, mock_settings):
+        """A model_decommissioned error on primary should trigger fallback model."""
+        mock_settings.groq_api_key = "test-key"
+        mock_settings.groq_extraction_model = "primary-model"
+        mock_client = MagicMock()
+        mock_groq_cls.return_value = mock_client
+
+        # First call raises decommission, second (fallback) succeeds
+        decommission_exc = Exception("model_decommissioned: model is retired")
+        mock_client.chat.completions.create.side_effect = [
+            decommission_exc,
+            _make_groq_response(VALID_PAYLOAD),
+        ]
+
+        triples = extract_triples("chunk-abc", "some text")
+        assert len(triples) == 1
+        assert mock_client.chat.completions.create.call_count == 2
+
+    @patch("edgewise.graph.extractor.settings")
+    @patch("edgewise.graph.extractor.Groq")
     def test_api_exception_retries_then_raises(self, mock_groq_cls, mock_settings):
         mock_settings.groq_api_key = "test-key"
+        mock_settings.groq_extraction_model = "test-model"
         mock_client = MagicMock()
         mock_groq_cls.return_value = mock_client
         mock_client.chat.completions.create.side_effect = Exception("network error")

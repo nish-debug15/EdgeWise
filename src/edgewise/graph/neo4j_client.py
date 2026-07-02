@@ -40,9 +40,10 @@ _CREATE_ENTITY_CONSTRAINT = (
 )
 
 _MERGE_ENTITY = """\
-MERGE (e:Entity {id: $id})
-ON CREATE SET e.name = $name, e.type = $type
-ON MATCH  SET e.name = $name, e.type = $type
+UNWIND $rows AS row
+MERGE (e:Entity {id: row.id})
+ON CREATE SET e.name = row.name, e.type = row.type
+ON MATCH  SET e.name = row.name, e.type = row.type
 """
 
 
@@ -174,10 +175,7 @@ class Neo4jClient:
 
     def _upsert_entities(self, session: Session, rows: list[dict[str, str]]) -> None:
         for chunk in _batch(rows, self._batch_size):
-            session.run(
-                "UNWIND $rows AS row " + _MERGE_ENTITY,
-                rows=chunk,
-            )
+            session.run(_MERGE_ENTITY, rows=chunk)
 
     def _upsert_relationships(
         self, session: Session, rows: list[dict[str, Any]]

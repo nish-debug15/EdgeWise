@@ -27,6 +27,16 @@ from edgewise.config import settings
 logger = logging.getLogger(__name__)
 
 # ---------------------------------------------------------------------------
+# Model config — read from env, fall back to current stable Groq model.
+# Hardcoding caused a silent production breakage when llama3-70b-8192 was
+# decommissioned. Always source from settings so a model swap is a config
+# change, not a code change.
+# ---------------------------------------------------------------------------
+
+_GROQ_MODEL_PRIMARY = settings.groq_extraction_model
+_GROQ_MODEL_FALLBACK = "llama-3.1-8b-instant"  # lighter fallback if primary fails
+
+# ---------------------------------------------------------------------------
 # Allowed vocabularies
 # ---------------------------------------------------------------------------
 
@@ -156,21 +166,29 @@ def _build_user_prompt(chunk_id: str, chunk_text: str) -> str:
 def extract_triples(
     chunk_id: str,
     chunk_text: str,
-    model: str = "llama-3.3-70b-versatile",
+    model: str | None = None,
     max_retries: int = 3,
     temperature: float = 0.0,
 ) -> list[Triple]:
     """Extract knowledge graph triples from a text chunk using Groq.
 
-    Calls Groq (Llama-3-70B) with a strict JSON prompt and validates every
-    field against allowed entity types and relations.  Malformed individual
-    triples are skipped with a warning rather than aborting the entire batch.
+    Calls Groq with a strict JSON prompt and validates every field against
+    allowed entity types and relations. Malformed individual triples are
+    skipped with a warning rather than aborting the entire batch.
+
+    The model is resolved in this order:
+        1. ``model`` argument (explicit override)
+        2. ``GROQ_EXTRACTION_MODEL`` env var / settings
+        3. ``_GROQ_MODEL_FALLBACK`` constant
+
+    If the primary model returns a ``model_decommissioned`` error, the call
+    is retried once on the fallback model before exhausting retries.
 
     Args:
         chunk_id:    UUID of the source chunk.
         chunk_text:  Raw text content of the chunk.
-        model:       Groq model identifier to use.
-        max_retries: Number of retries on JSON parse failures.
+        model:       Explicit Groq model override (optional).
+        max_retries: Number of retries on JSON parse or API failures.
         temperature: Sampling temperature (0 for deterministic).
 
     Returns:
@@ -185,15 +203,19 @@ def extract_triples(
             "GROQ_API_KEY is not set. Add it to your .env file or environment."
         )
 
+    active_model = model or _GROQ_MODEL_PRIMARY
     client = Groq(api_key=settings.groq_api_key)
     last_error: Exception | None = None
 
     for attempt in range(1, max_retries + 1):
-        logger.debug("Groq extraction attempt %d/%d for chunk %s", attempt, max_retries, chunk_id)
+        logger.debug(
+            "Groq extraction attempt %d/%d for chunk %s using %s",
+            attempt, max_retries, chunk_id, active_model,
+        )
 
         try:
             response = client.chat.completions.create(
-                model=model,
+                model=active_model,
                 messages=[
                     {"role": "system", "content": _SYSTEM_PROMPT},
                     {"role": "user", "content": _build_user_prompt(chunk_id, chunk_text)},
@@ -202,6 +224,15 @@ def extract_triples(
                 response_format={"type": "json_object"},
             )
         except Exception as exc:
+            err_str = str(exc)
+            # If primary model is decommissioned, switch to fallback immediately
+            if "model_decommissioned" in err_str and active_model != _GROQ_MODEL_FALLBACK:
+                logger.warning(
+                    "Model '%s' is decommissioned. Switching to fallback '%s'.",
+                    active_model, _GROQ_MODEL_FALLBACK,
+                )
+                active_model = _GROQ_MODEL_FALLBACK
+                continue
             logger.warning("Groq API call failed on attempt %d: %s", attempt, exc)
             last_error = exc
             continue

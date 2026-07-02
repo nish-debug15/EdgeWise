@@ -35,6 +35,7 @@ class Settings(BaseSettings):
 
     # --- Groq ------------------------------------------------------------------
     groq_api_key: str = ""
+    groq_extraction_model: str = "llama-3.3-70b-versatile"
 
     # --- Embedding -------------------------------------------------------------
     embedding_model: str = "sentence-transformers/all-MiniLM-L6-v2"
