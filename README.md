@@ -82,7 +82,7 @@ graph TB
 
 ```bash
 # 1. Clone and enter the repo
-git clone https://github.com/YOUR_USERNAME/EdgeWise.git
+git clone https://github.com/nish-debug15/EdgeWise.git
 cd EdgeWise
 
 # 2. Start infrastructure services
